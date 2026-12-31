@@ -1,0 +1,16 @@
+[project]
+name = "llm-gateway-poc"
+version = "0.1.0"
+description = "FastAPI backend that sends all LLM traffic through a LiteLLM gateway"
+requires-python = ">=3.11"
+dependencies = ["fastapi", "uvicorn", "openai", "httpx", "python-dotenv"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

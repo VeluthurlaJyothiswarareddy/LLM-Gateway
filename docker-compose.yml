@@ -1,0 +1,46 @@
+# LiteLLM gateway and its private database. Start with: uv run python scripts/setup_gateway.py
+# Values come from .env. Only the gateway is reachable, and only from this machine.
+services:
+  litellm:
+    # Pinned: versions before 1.114.1 have published critical vulnerabilities.
+    image: ghcr.io/berriai/litellm:v1.114.3
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    ports: ["127.0.0.1:4000:4000"]
+    volumes: ["./gateway/litellm.yaml:/app/config.yaml:ro"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?run scripts/setup_gateway.py}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?run scripts/setup_gateway.py}
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?run scripts/setup_gateway.py}@db:5432/litellm
+      AZURE_API_BASE: ${AZURE_OPENAI_ENDPOINT:?set it in .env}
+      AZURE_API_KEY: ${AZURE_OPENAI_API_KEY:?set it in .env}
+      # Backup used when the primary fails. Defaults to the primary resource.
+      BACKUP_API_BASE: ${AZURE_BACKUP_ENDPOINT:-${AZURE_OPENAI_ENDPOINT}}
+      BACKUP_API_KEY: ${AZURE_BACKUP_API_KEY:-${AZURE_OPENAI_API_KEY}}
+      BACKUP_MODEL: azure/${AZURE_BACKUP_DEPLOYMENT:-${AZURE_OPENAI_DEPLOYMENT:?set it in .env}}
+      CUSTOMER_SUPPORT_MODEL: azure/${CUSTOMER_SUPPORT_AZURE_DEPLOYMENT:-${AZURE_OPENAI_DEPLOYMENT}}
+      DOCUMENT_SUMMARIZER_MODEL: azure/${DOCUMENT_SUMMARIZER_AZURE_DEPLOYMENT:-${AZURE_OPENAI_DEPLOYMENT}}
+      CODE_ASSISTANT_MODEL: azure/${CODE_ASSISTANT_AZURE_DEPLOYMENT:-${AZURE_OPENAI_DEPLOYMENT}}
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:4000/health/readiness', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 60
+    mem_limit: 2g
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 3s
+      retries: 20
+    mem_limit: 512m
+
+volumes:
+  db:

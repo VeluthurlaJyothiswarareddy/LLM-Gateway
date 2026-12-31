@@ -1,0 +1,40 @@
+# Routing and fallback. Budgets and rate limits are in scripts/setup_gateway.py.
+# Apply changes with: docker compose restart litellm
+
+x-primary: &primary
+  api_base: os.environ/AZURE_API_BASE
+  api_key: os.environ/AZURE_API_KEY
+  api_version: "2025-04-01-preview"
+
+model_list:
+  # One route per application: the app asks for its own name, and this file
+  # (with .env) decides which model really answers.
+  - model_name: customer-support
+    litellm_params: {<<: *primary, model: os.environ/CUSTOMER_SUPPORT_MODEL}
+  - model_name: document-summarizer
+    litellm_params: {<<: *primary, model: os.environ/DOCUMENT_SUMMARIZER_MODEL}
+  - model_name: code-assistant
+    litellm_params: {<<: *primary, model: os.environ/CODE_ASSISTANT_MODEL}
+
+  - model_name: backup
+    litellm_params:
+      model: os.environ/BACKUP_MODEL
+      api_base: os.environ/BACKUP_API_BASE
+      api_key: os.environ/BACKUP_API_KEY
+      api_version: "2025-04-01-preview"
+
+  # Always fails (nothing listens there). Used only to test fallback.
+  - model_name: broken-primary
+    litellm_params:
+      model: azure/broken
+      api_base: http://127.0.0.1:9
+      api_key: unused
+
+router_settings:
+  num_retries: 1
+  timeout: 90
+  fallbacks:
+    - customer-support: [backup]
+    - document-summarizer: [backup]
+    - code-assistant: [backup]
+    - broken-primary: [backup]
